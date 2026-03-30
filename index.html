@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>TiFbubbles 🫧</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* Gradient backgrounds per level */
+.bg-1 { background: linear-gradient(135deg, #74ebd5 0%, #ACB6E5 100%); }
+.bg-2 { background: linear-gradient(135deg, #f5af19 0%, #f12711 100%); }
+.bg-3 { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+.bg-4 { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+.bg-5 { background: linear-gradient(135deg, #ee0979 0%, #ff6a00 100%); }
+
+#game-container {
+  width: 100%; height: 100%; position: relative; display: flex; flex-direction: column; align-items: center;
+  transition: background 0.5s;
+}
+
+/* Top bar */
+#top-bar {
+  width: 100%; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center;
+  background: rgba(255,255,255,0.2); backdrop-filter: blur(8px); z-index: 10;
+}
+#top-bar .info { font-size: 1.1rem; font-weight: 700; color: #fff; text-shadow: 1px 1px 3px rgba(0,0,0,0.3); }
+#top-bar .score-display { font-size: 1.3rem; }
+
+/* Word display area */
+#word-area {
+  margin-top: 12px; display: flex; flex-direction: column; align-items: center; z-index: 5;
+}
+#word-emoji { font-size: 3.5rem; filter: drop-shadow(2px 4px 6px rgba(0,0,0,0.15)); animation: float 2s ease-in-out infinite; }
+@keyframes float { 0%,100%{ transform: translateY(0); } 50%{ transform: translateY(-8px); } }
+
+#word-hint {
+  font-size: 1rem; color: rgba(255,255,255,0.85); margin-top: 2px; font-style: italic;
+}
+
+#letter-slots {
+  display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; justify-content: center;
+}
+.slot {
+  width: 44px; height: 52px; border-radius: 12px; background: rgba(255,255,255,0.35);
+  border: 3px dashed rgba(255,255,255,0.7); display: flex; align-items: center; justify-content: center;
+  font-size: 1.6rem; font-weight: 800; color: #fff; text-transform: uppercase;
+  transition: all 0.3s;
+}
+.slot.filled {
+  background: rgba(255,255,255,0.85); border-style: solid; color: #333;
+  animation: popIn 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+@keyframes popIn { 0%{ transform: scale(0.5); } 100%{ transform: scale(1); } }
+.slot.correct { background: #4ade80; border-color: #22c55e; color: #fff; }
+.slot.wrong { background: #f87171; border-color: #ef4444; color: #fff; animation: shake 0.4s; }
+@keyframes shake { 0%,100%{ transform: translateX(0); } 25%{ transform: translateX(-6px); } 75%{ transform: translateX(6px); } }
+
+/* Bubble field */
+#bubble-field {
+  flex: 1; width: 100%; position: relative; overflow: hidden;
+}
+
+.bubble {
+  position: absolute; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; color: #fff; text-transform: uppercase; cursor: pointer;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+  box-shadow: inset -4px -4px 8px rgba(0,0,0,0.1), inset 4px 4px 8px rgba(255,255,255,0.3), 0 4px 12px rgba(0,0,0,0.15);
+  transition: transform 0.1s;
+  animation: riseUp var(--rise-duration) linear forwards;
+}
+.bubble:active { transform: scale(0.9); }
+
+@keyframes riseUp {
+  0% { transform: translateY(0); opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(var(--rise-distance)); opacity: 0; }
+}
+
+.bubble.popped {
+  animation: pop 0.35s ease-out forwards !important;
+  pointer-events: none;
+}
+@keyframes pop {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.5); opacity: 0.5; }
+  100% { transform: scale(0); opacity: 0; }
+}
+
+.bubble.wrong-pop {
+  animation: wrongPop 0.4s ease-out forwards !important;
+  pointer-events: none;
+}
+@keyframes wrongPop {
+  0% { transform: scale(1); opacity: 1; }
+  30% { transform: scale(1.2); background: #ef4444; }
+  100% { transform: scale(0.3); opacity: 0; }
+}
+
+/* Sparkle particles */
+.sparkle {
+  position: absolute; width: 8px; height: 8px; border-radius: 50%; pointer-events: none;
+  animation: sparkleOut 0.6s ease-out forwards;
+}
+@keyframes sparkleOut {
+  0% { transform: translate(0,0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--sx), var(--sy)) scale(0); opacity: 0; }
+}
+
+/* Screens */
+.screen {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  z-index: 100; transition: opacity 0.4s;
+}
+.screen.hidden { opacity: 0; pointer-events: none; }
+
+#start-screen { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+#start-screen h1 { font-size: 3rem; color: #fff; margin-bottom: 8px; }
+#start-screen .subtitle { font-size: 1.2rem; color: rgba(255,255,255,0.85); margin-bottom: 30px; }
+
+#win-screen { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+#win-screen h1 { font-size: 2.5rem; color: #fff; }
+#win-screen .stats { font-size: 1.2rem; color: rgba(255,255,255,0.9); margin: 12px 0 24px; text-align: center; line-height: 1.8; }
+
+#level-complete {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.45); backdrop-filter: blur(4px); z-index: 50;
+  opacity: 0; pointer-events: none; transition: opacity 0.3s;
+}
+#level-complete.show { opacity: 1; pointer-events: auto; }
+#level-complete h2 { font-size: 2.2rem; color: #fff; margin-bottom: 6px; }
+#level-complete p { font-size: 1.1rem; color: rgba(255,255,255,0.9); margin-bottom: 20px; }
+
+.btn {
+  padding: 16px 48px; border: none; border-radius: 50px; font-size: 1.3rem; font-weight: 700;
+  color: #333; background: #fff; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.btn:active { transform: scale(0.95); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+
+/* Combo indicator */
+#combo {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+  font-size: 2.5rem; font-weight: 900; color: #fff; text-shadow: 2px 2px 8px rgba(0,0,0,0.3);
+  pointer-events: none; z-index: 60; opacity: 0;
+  transition: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+#combo.show { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+
+/* Lives */
+#lives { font-size: 1.3rem; }
+
+/* Progress bar */
+#progress-bar {
+  width: 90%; max-width: 350px; height: 10px; border-radius: 5px;
+  background: rgba(255,255,255,0.25); margin-top: 6px; overflow: hidden;
+}
+#progress-fill {
+  height: 100%; border-radius: 5px; background: #fff;
+  transition: width 0.4s ease;
+}
+</style>
+</head>
+<body>
+<div id="game-container" class="bg-1">
+
+  <!-- Start Screen -->
+  <div id="start-screen" class="screen">
+    <h1>🫧 TiFbubbles</h1>
+    <div class="subtitle">Sparge bulele ca să scrii cuvinte!<br><em>Pop bubbles to spell words!</em></div>
+    <button class="btn" onclick="startGame()">▶️ Start!</button>
+  </div>
+
+  <!-- Win Screen -->
+  <div id="win-screen" class="screen hidden">
+    <h1>🏆 Bravo! / Great job!</h1>
+    <div class="stats" id="final-stats"></div>
+    <button class="btn" onclick="startGame()">🔄 Joacă din nou / Play again</button>
+  </div>
+
+  <!-- Top Bar -->
+  <div id="top-bar">
+    <div class="info">
+      <span id="level-label">Nivel 1</span>
+    </div>
+    <div class="info">
+      <span id="lives">❤️❤️❤️</span>
+    </div>
+    <div class="info score-display">
+      ⭐ <span id="score">0</span>
+    </div>
+  </div>
+
+  <!-- Word Area -->
+  <div id="word-area">
+    <div id="word-emoji"></div>
+    <div id="word-hint"></div>
+    <div id="letter-slots"></div>
+    <div id="progress-bar"><div id="progress-fill"></div></div>
+  </div>
+
+  <!-- Bubble Field -->
+  <div id="bubble-field"></div>
+
+  <!-- Level Complete Overlay -->
+  <div id="level-complete">
+    <h2 id="lc-title">🎉 Nivel complet!</h2>
+    <p id="lc-subtitle"></p>
+    <button class="btn" onclick="nextLevel()">Următorul nivel ➡️</button>
+  </div>
+
+  <!-- Combo -->
+  <div id="combo"></div>
+</div>
+
+<script>
+// ===== WORD DATA =====
+// Each level has themed words; difficulty increases
+const LEVELS = [
+  {
+    name: "Animale / Animals 🐾",
+    words: [
+      { ro: "pisică", en: "cat", emoji: "🐱" },
+      { ro: "câine", en: "dog", emoji: "🐶" },
+      { ro: "urs", en: "bear", emoji: "🐻" },
+      { ro: "pește", en: "fish", emoji: "🐟" },
+      { ro: "pasăre", en: "bird", emoji: "🐦" },
+    ]
+  },
+  {
+    name: "Fructe / Fruits 🍎",
+    words: [
+      { ro: "măr", en: "apple", emoji: "🍎" },
+      { ro: "banană", en: "banana", emoji: "🍌" },
+      { ro: "cireșe", en: "cherry", emoji: "🍒" },
+      { ro: "strugure", en: "grape", emoji: "🍇" },
+      { ro: "portocală", en: "orange", emoji: "🍊" },
+      { ro: "lămâie", en: "lemon", emoji: "🍋" },
+    ]
+  },
+  {
+    name: "Natură / Nature 🌿",
+    words: [
+      { ro: "floare", en: "flower", emoji: "🌸" },
+      { ro: "copac", en: "tree", emoji: "🌳" },
+      { ro: "soare", en: "sun", emoji: "☀️" },
+      { ro: "stea", en: "star", emoji: "⭐" },
+      { ro: "ploaie", en: "rain", emoji: "🌧️" },
+      { ro: "curcubeu", en: "rainbow", emoji: "🌈" },
+    ]
+  },
+  {
+    name: "Casă / Home 🏠",
+    words: [
+      { ro: "casă", en: "house", emoji: "🏠" },
+      { ro: "ușă", en: "door", emoji: "🚪" },
+      { ro: "fereastră", en: "window", emoji: "🪟" },
+      { ro: "scaun", en: "chair", emoji: "🪑" },
+      { ro: "lampă", en: "lamp", emoji: "💡" },
+      { ro: "carte", en: "book", emoji: "📖" },
+      { ro: "ceas", en: "clock", emoji: "🕐" },
+    ]
+  },
+  {
+    name: "Aventură / Adventure 🚀",
+    words: [
+      { ro: "rachetă", en: "rocket", emoji: "🚀" },
+      { ro: "planetă", en: "planet", emoji: "🪐" },
+      { ro: "dragon", en: "dragon", emoji: "🐉" },
+      { ro: "comoară", en: "treasure", emoji: "💎" },
+      { ro: "castel", en: "castle", emoji: "🏰" },
+      { ro: "corabie", en: "ship", emoji: "🚢" },
+      { ro: "vulcan", en: "volcano", emoji: "🌋" },
+      { ro: "pădure", en: "forest", emoji: "🌲" },
+    ]
+  }
+];
+
+const BUBBLE_COLORS = [
+  '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
+  '#DDA0DD', '#FF8C69', '#87CEEB', '#98D8C8', '#F7DC6F',
+  '#BB8FCE', '#85C1E9', '#F1948A', '#82E0AA', '#F8C471'
+];
+
+const ROMANIAN_LETTERS = 'aăâbcdefghiîjklmnopqrsștțuvwxyz';
+
+// ===== GAME STATE =====
+let currentLevel = 0;
+let currentWordIndex = 0;
+let currentWord = null;
+let letterIndex = 0; // next letter to fill
+let score = 0;
+let lives = 3;
+let combo = 0;
+let wordsCompleted = 0;
+let bubbles = [];
+let bubbleInterval = null;
+let gameActive = false;
+
+// ===== DOM REFS =====
+const container = document.getElementById('game-container');
+const field = document.getElementById('bubble-field');
+const slotsEl = document.getElementById('letter-slots');
+const emojiEl = document.getElementById('word-emoji');
+const hintEl = document.getElementById('word-hint');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const levelLabel = document.getElementById('level-label');
+const progressFill = document.getElementById('progress-fill');
+const comboEl = document.getElementById('combo');
+const startScreen = document.getElementById('start-screen');
+const winScreen = document.getElementById('win-screen');
+const levelComplete = document.getElementById('level-complete');
+
+// ===== AUDIO (Web Audio API) =====
+let audioCtx;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playTone(freq, duration, type = 'sine', vol = 0.15) {
+  try {
+    const ctx = getAudio();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.value = vol;
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch(e) {}
+}
+
+function playPop() {
+  // rising pitch based on combo
+  const baseFreq = 440 + combo * 60;
+  playTone(baseFreq, 0.15, 'sine', 0.12);
+  setTimeout(() => playTone(baseFreq * 1.5, 0.1, 'sine', 0.08), 50);
+}
+
+function playWrong() {
+  playTone(200, 0.2, 'square', 0.08);
+  setTimeout(() => playTone(150, 0.25, 'square', 0.08), 100);
+}
+
+function playWordComplete() {
+  [523, 659, 784, 1047].forEach((f, i) => {
+    setTimeout(() => playTone(f, 0.2, 'sine', 0.12), i * 100);
+  });
+}
+
+function playLevelComplete() {
+  [523, 659, 784, 880, 1047, 1175, 1319, 1568].forEach((f, i) => {
+    setTimeout(() => playTone(f, 0.25, 'triangle', 0.1), i * 80);
+  });
+}
+
+// ===== SPARKLES =====
+function spawnSparkles(x, y, color) {
+  for (let i = 0; i < 8; i++) {
+    const s = document.createElement('div');
+    s.className = 'sparkle';
+    const angle = (Math.PI * 2 / 8) * i;
+    const dist = 30 + Math.random() * 40;
+    s.style.cssText = `left:${x}px;top:${y}px;background:${color};--sx:${Math.cos(angle)*dist}px;--sy:${Math.sin(angle)*dist}px;`;
+    field.appendChild(s);
+    setTimeout(() => s.remove(), 600);
+  }
+}
+
+// ===== COMBO =====
+function showCombo() {
+  if (combo < 2) return;
+  const texts = ['🔥 x2', '🔥🔥 x3', '⚡ x4!', '⚡⚡ x5!', '💥 SUPER!', '🌟 MEGA!'];
+  comboEl.textContent = texts[Math.min(combo - 2, texts.length - 1)];
+  comboEl.classList.add('show');
+  setTimeout(() => comboEl.classList.remove('show'), 600);
+}
+
+// ===== GAME LOGIC =====
+function startGame() {
+  currentLevel = 0;
+  score = 0;
+  lives = 3;
+  combo = 0;
+  wordsCompleted = 0;
+  scoreEl.textContent = '0';
+  updateLives();
+  startScreen.classList.add('hidden');
+  winScreen.classList.add('hidden');
+  startLevel();
+}
+
+function startLevel() {
+  levelComplete.classList.remove('show');
+  currentWordIndex = 0;
+  container.className = `bg-${(currentLevel % 5) + 1}`;
+  levelLabel.textContent = `Nivel ${currentLevel + 1} — ${LEVELS[currentLevel].name}`;
+  loadWord();
+  startBubbles();
+}
+
+function loadWord() {
+  const level = LEVELS[currentLevel];
+  if (currentWordIndex >= level.words.length) {
+    // Level complete!
+    completeLevel();
+    return;
+  }
+  currentWord = level.words[currentWordIndex];
+  letterIndex = 0;
+  emojiEl.textContent = currentWord.emoji;
+  hintEl.textContent = `${currentWord.en}`;
+  
+  // Build letter slots
+  slotsEl.innerHTML = '';
+  const letters = currentWord.ro.split('');
+  letters.forEach(() => {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    slotsEl.appendChild(slot);
+  });
+  
+  // Update progress
+  const progress = (currentWordIndex / level.words.length) * 100;
+  progressFill.style.width = progress + '%';
+}
+
+function completeLevel() {
+  gameActive = false;
+  clearInterval(bubbleInterval);
+  // Clear existing bubbles
+  field.querySelectorAll('.bubble').forEach(b => b.remove());
+  
+  playLevelComplete();
+  
+  if (currentLevel >= LEVELS.length - 1) {
+    // Game won!
+    showWinScreen();
+    return;
+  }
+  
+  const lcTitle = document.getElementById('lc-title');
+  const lcSub = document.getElementById('lc-subtitle');
+  lcTitle.textContent = `🎉 Nivel ${currentLevel + 1} complet!`;
+  lcSub.textContent = `Level ${currentLevel + 1} complete! Scor: ${score} ⭐`;
+  levelComplete.classList.add('show');
+}
+
+function nextLevel() {
+  currentLevel++;
+  startLevel();
+}
+
+function showWinScreen() {
+  winScreen.classList.remove('hidden');
+  const stats = document.getElementById('final-stats');
+  stats.innerHTML = `
+    Scor final / Final score: ${score} ⭐<br>
+    Cuvinte completate / Words completed: ${wordsCompleted} 📝<br>
+    Vieți rămase / Lives left: ${'❤️'.repeat(lives)} 
+  `;
+}
+
+function updateLives() {
+  livesEl.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+}
+
+// ===== BUBBLE SPAWNING =====
+function startBubbles() {
+  gameActive = true;
+  clearInterval(bubbleInterval);
+  
+  // Speed increases with level
+  const baseInterval = Math.max(400, 900 - currentLevel * 100);
+  
+  bubbleInterval = setInterval(() => {
+    if (!gameActive) return;
+    spawnBubble();
+  }, baseInterval);
+  
+  // Spawn initial batch
+  for (let i = 0; i < 4; i++) {
+    setTimeout(() => spawnBubble(), i * 200);
+  }
+}
+
+function spawnBubble() {
+  if (!currentWord || !gameActive) return;
+  
+  const word = currentWord.ro;
+  const neededLetter = word[letterIndex];
+  
+  // 40% chance it's the needed letter, 60% random
+  let letter;
+  if (Math.random() < 0.4) {
+    letter = neededLetter;
+  } else {
+    // Pick from word letters or random Romanian letters
+    if (Math.random() < 0.3) {
+      letter = word[Math.floor(Math.random() * word.length)];
+    } else {
+      letter = ROMANIAN_LETTERS[Math.floor(Math.random() * ROMANIAN_LETTERS.length)];
+    }
+  }
+  
+  const size = 52 + Math.random() * 20; // bubble size
+  const fieldRect = field.getBoundingClientRect();
+  const x = Math.random() * (fieldRect.width - size);
+  const riseTime = 5 + Math.random() * 3 - currentLevel * 0.4; // faster at higher levels
+  const riseDist = fieldRect.height + size + 20;
+  
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = letter;
+  const color = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+  bubble.style.cssText = `
+    width: ${size}px; height: ${size}px; font-size: ${size * 0.45}px;
+    left: ${x}px; bottom: -${size}px;
+    background: ${color};
+    --rise-duration: ${Math.max(2.5, riseTime)}s;
+    --rise-distance: -${riseDist}px;
+  `;
+  bubble.dataset.letter = letter;
+  bubble.dataset.color = color;
+  
+  bubble.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    popBubble(bubble);
+  });
+  
+  field.appendChild(bubble);
+  
+  // Remove after animation
+  setTimeout(() => {
+    if (bubble.parentNode && !bubble.classList.contains('popped') && !bubble.classList.contains('wrong-pop')) {
+      bubble.remove();
+    }
+  }, Math.max(2500, riseTime * 1000));
+}
+
+function popBubble(bubble) {
+  if (!gameActive || !currentWord) return;
+  
+  const letter = bubble.dataset.letter;
+  const needed = currentWord.ro[letterIndex];
+  const rect = bubble.getBoundingClientRect();
+  const fieldRect = field.getBoundingClientRect();
+  const cx = rect.left - fieldRect.left + rect.width / 2;
+  const cy = rect.top - fieldRect.top + rect.height / 2;
+  
+  if (letter === needed) {
+    // Correct!
+    bubble.classList.add('popped');
+    spawnSparkles(cx, cy, bubble.dataset.color);
+    playPop();
+    
+    combo++;
+    showCombo();
+    
+    const points = 10 * Math.min(combo, 5);
+    score += points;
+    scoreEl.textContent = score;
+    
+    // Fill slot
+    const slots = slotsEl.children;
+    if (slots[letterIndex]) {
+      slots[letterIndex].textContent = letter;
+      slots[letterIndex].classList.add('filled');
+    }
+    
+    letterIndex++;
+    
+    // Check if word complete
+    if (letterIndex >= currentWord.ro.length) {
+      // Word done!
+      playWordComplete();
+      wordsCompleted++;
+      
+      // Flash all slots green
+      Array.from(slots).forEach(s => s.classList.add('correct'));
+      
+      setTimeout(() => {
+        currentWordIndex++;
+        loadWord();
+      }, 1200);
+    }
+    
+    setTimeout(() => bubble.remove(), 350);
+  } else {
+    // Wrong letter
+    bubble.classList.add('wrong-pop');
+    playWrong();
+    combo = 0;
+    lives--;
+    updateLives();
+    
+    // Flash current slot red briefly
+    const slots = slotsEl.children;
+    if (slots[letterIndex]) {
+      slots[letterIndex].classList.add('wrong');
+      setTimeout(() => slots[letterIndex].classList.remove('wrong'), 400);
+    }
+    
+    if (lives <= 0) {
+      gameOver();
+    }
+    
+    setTimeout(() => bubble.remove(), 400);
+  }
+}
+
+function gameOver() {
+  gameActive = false;
+  clearInterval(bubbleInterval);
+  field.querySelectorAll('.bubble').forEach(b => b.remove());
+  
+  // Show game over → restart
+  const winH1 = winScreen.querySelector('h1');
+  winH1.textContent = '😢 Mai încearcă! / Try again!';
+  const stats = document.getElementById('final-stats');
+  stats.innerHTML = `
+    Scor / Score: ${score} ⭐<br>
+    Cuvinte completate / Words completed: ${wordsCompleted} 📝<br>
+    Nivel atins / Level reached: ${currentLevel + 1}
+  `;
+  winScreen.querySelector('.btn').textContent = '🔄 Joacă din nou / Play again';
+  winScreen.classList.remove('hidden');
+}
+
+// Prevent scrolling/zooming
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+// Resize handler
+window.addEventListener('resize', () => {
+  // Bubbles auto-adjust via CSS
+});
+</script>
+</body>
+</html>
